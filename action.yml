@@ -1,0 +1,98 @@
+name: "CI RAG Maker"
+description: "Builds branch-scoped repository context (Repomix XML or Graph) with dynamic token compression and publishes it to a RAG branch or external repo."
+author: "Val-d-emar"
+branding:
+  icon: "database"
+  color: "green"
+
+inputs:
+  mode:
+    description: "Generation mode: repomix (graph mode reserved for next release)"
+    required: false
+    default: "repomix"
+  max_tokens:
+    description: "Target token budget; dynamic compression steps down until output fits (e.g. 800000 for 1M context, 80000 for 128K)"
+    required: false
+    default: "800000"
+  source_branch:
+    description: "Source branch name override (auto-detected from PR head_ref or ref_name if empty)"
+    required: false
+    default: ""
+  source_path:
+    description: "Path inside the repository to package"
+    required: false
+    default: "."
+  rag_dir:
+    description: "Root directory inside target branch (artifacts go to ./<rag_dir>/<branch>/)"
+    required: false
+    default: "rag"
+  target_branch:
+    description: "Target branch name where RAG files are stored"
+    required: false
+    default: "ai-rag-db"
+  target_repo:
+    description: "Target repository 'owner/name' (empty = current repository)"
+    required: false
+    default: ""
+  target_token:
+    description: "PAT with Contents: Read and Write (required when target_repo points to another repository)"
+    required: false
+    default: ""
+  github_token:
+    description: "GitHub token for pushing to the current repository"
+    required: false
+    default: "${{ github.token }}"
+  ignore_patterns:
+    description: "Comma-separated glob patterns excluded from repomix"
+    required: false
+    default: "**/.git/**,**/node_modules/**,**/__pycache__/**,**/.venv/**,**/venv/**,**/dist/**,**/build/**,**/migrations/**,**/*.lock,**/package-lock.json,**/poetry.lock,**/uv.lock,**/*.log,**/*.db,**/*.sqlite3"
+  repomix_style:
+    description: "Repomix output style: xml | markdown | plain"
+    required: false
+    default: "xml"
+  dry_run:
+    description: "Generate files locally without committing or pushing to git (true/false)"
+    required: false
+    default: "false"
+
+outputs:
+  branch:
+    description: "Resolved source branch name"
+    value: ${{ steps.run_rag.outputs.branch }}
+  output_dir:
+    description: "Directory inside target branch (e.g. rag/dev)"
+    value: ${{ steps.run_rag.outputs.output_dir }}
+  artifact_path:
+    description: "Path to generated repomix file inside target branch"
+    value: ${{ steps.run_rag.outputs.artifact_path }}
+  compression_level:
+    description: "Applied compression level (full | clean | clean_no_tests | compress | compress_no_tests | tree_only)"
+    value: ${{ steps.run_rag.outputs.compression_level }}
+  tokens:
+    description: "Final token count reported by repomix"
+    value: ${{ steps.run_rag.outputs.tokens }}
+  truncated:
+    description: "true if tree_only fallback was used because project still exceeded max_tokens"
+    value: ${{ steps.run_rag.outputs.truncated }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run CI RAG Maker
+      id: run_rag
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        RAG_MODE: ${{ inputs.mode }}
+        RAG_MAX_TOKENS: ${{ inputs.max_tokens }}
+        RAG_SOURCE_BRANCH: ${{ inputs.source_branch }}
+        RAG_SOURCE_PATH: ${{ inputs.source_path }}
+        RAG_DIR: ${{ inputs.rag_dir }}
+        RAG_TARGET_BRANCH: ${{ inputs.target_branch }}
+        RAG_TARGET_REPO: ${{ inputs.target_repo }}
+        RAG_TARGET_TOKEN: ${{ inputs.target_token }}
+        RAG_IGNORE_PATTERNS: ${{ inputs.ignore_patterns }}
+        RAG_REPOMIX_STYLE: ${{ inputs.repomix_style }}
+        RAG_DRY_RUN: ${{ inputs.dry_run }}
+      run: |
+        bash "${GITHUB_ACTION_PATH}/scripts/main.sh"
