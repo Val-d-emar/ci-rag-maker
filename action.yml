@@ -1,5 +1,5 @@
 name: "CI RAG Maker"
-description: "Builds branch-scoped repository context (Repomix XML or Graph) with dynamic token compression and publishes it to a RAG branch or external repo."
+description: "Builds branch-scoped repository context with dynamic token compression."
 author: "Val-d-emar"
 branding:
   icon: "database"
