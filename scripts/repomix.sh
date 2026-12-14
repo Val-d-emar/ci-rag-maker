@@ -17,6 +17,41 @@ REPOMIX_TRUNCATED="false"
 
 readonly REPOMIX_TEST_IGNORES="**/tests/**,**/test/**,**/__tests__/**,**/*.test.*,**/*.spec.*"
 
+# --- нормализация многострочного YAML/CSV с удалением комментариев # и пробелов ---
+normalize_ignore_patterns() {
+  local raw="$1"
+  raw="${raw//$'\r'/}"
+
+  local line item cleaned=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    # Отсекаем инлайн-комментарии #...
+    line="${line%%#*}"
+    # Разбиваем строку по запятым (если несколько шаблонов в одной строке)
+    while IFS=',' read -ra items; do
+      for item in "${items[@]}"; do
+        # Обрезаем пробелы по краям
+        item="${item#"${item%%[![:space:]]*}"}"
+        item="${item%"${item##*[![:space:]]}"}"
+        if [[ -n "$item" ]]; then
+          cleaned+=("$item")
+        fi
+      done
+    done <<<"$line"
+  done <<<"$raw"
+
+  if ((${#cleaned[@]} == 0)); then
+    printf ''
+    return 0
+  fi
+
+  local joined
+  joined="$(
+    IFS=','
+    echo "${cleaned[*]}"
+  )"
+  printf '%s' "$joined"
+}
+
 run_repomix_cmd() {
   if [[ -n "${REPOMIX_BIN:-}" ]]; then
     "$REPOMIX_BIN" "$@"
@@ -122,9 +157,13 @@ generate_repomix_bundle() {
   log_file="$(mktemp)"
   trap 'rm -f "${log_file:-}"' RETURN
 
+  # --- нормализуем base_ignore (поддержка многострочного YAML и комментариев) ---
+  local normalized_base_ignore
+  normalized_base_ignore="$(normalize_ignore_patterns "$base_ignore")"
+
   local no_test_ignore
-  if [[ -n "${base_ignore//[[:space:]]/}" ]]; then
-    no_test_ignore="${base_ignore},${REPOMIX_TEST_IGNORES}"
+  if [[ -n "$normalized_base_ignore" ]]; then
+    no_test_ignore="${normalized_base_ignore},${REPOMIX_TEST_IGNORES}"
   else
     no_test_ignore="${REPOMIX_TEST_IGNORES}"
   fi
@@ -141,17 +180,17 @@ generate_repomix_bundle() {
 
     case "$level" in
     full)
-      [[ -n "${base_ignore//[[:space:]]/}" ]] && args+=(--ignore "$base_ignore")
+      [[ -n "$normalized_base_ignore" ]] && args+=(--ignore "$normalized_base_ignore")
       ;;
     clean)
-      [[ -n "${base_ignore//[[:space:]]/}" ]] && args+=(--ignore "$base_ignore")
+      [[ -n "$normalized_base_ignore" ]] && args+=(--ignore "$normalized_base_ignore")
       args+=(--remove-empty-lines --remove-comments)
       ;;
     clean_no_tests)
       args+=(--ignore "$no_test_ignore" --remove-empty-lines --remove-comments)
       ;;
     compress)
-      [[ -n "${base_ignore//[[:space:]]/}" ]] && args+=(--ignore "$base_ignore")
+      [[ -n "$normalized_base_ignore" ]] && args+=(--ignore "$normalized_base_ignore")
       args+=(--compress --remove-comments --remove-empty-lines)
       ;;
     compress_no_tests)

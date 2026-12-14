@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# --- изоляция от переменных раннера GitHub Actions в CI ---
+unset GITHUB_HEAD_REF GITHUB_BASE_REF GITHUB_REF_NAME GITHUB_EVENT_NAME GITHUB_EVENT_PATH GITHUB_REPOSITORY GITHUB_SHA
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../scripts/repomix.sh
 source "${ROOT_DIR}/scripts/repomix.sh"
@@ -55,7 +58,7 @@ assert_rc() {
 
 # --- Поднимаем mock repomix, имитирующий флаги сжатия и локаль с NBSP ---
 MOCK_REPOMIX="${TMP_DIR}/mock_repomix.sh"
-cat <<'EOF' > "$MOCK_REPOMIX"
+cat <<'EOF' >"$MOCK_REPOMIX"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -109,7 +112,7 @@ export REPOMIX_BIN="$MOCK_REPOMIX"
 
 SRC_DIR="${TMP_DIR}/sample_src"
 mkdir -p "$SRC_DIR"
-printf 'print("hi")\n' > "${SRC_DIR}/app.py"
+printf 'print("hi")\n' >"${SRC_DIR}/app.py"
 
 echo "=== 1. Тесты динамической лестницы сжатия repomix.sh ==="
 out1="${TMP_DIR}/out1"
@@ -144,11 +147,11 @@ BARE_REPO="${TMP_DIR}/Val-d-emar/rag-db.git"
 git init -q --bare "$BARE_REPO"
 
 GITHUB_SERVER_URL="file://${TMP_DIR}" \
-GITHUB_SHA="111111111111" \
+  GITHUB_SHA="111111111111" \
   publish_rag_artifacts "$out1" "feat/auth" "rag" "ai-rag-db" "Val-d-emar/rag-db" "pat-tok" "gh-tok" "false" >/dev/null
 
 GITHUB_SERVER_URL="file://${TMP_DIR}" \
-GITHUB_SHA="222222222222" \
+  GITHUB_SHA="222222222222" \
   publish_rag_artifacts "$out2" "dev" "rag" "ai-rag-db" "Val-d-emar/rag-db" "pat-tok" "gh-tok" "false" >/dev/null
 
 tree_files="$(git -C "$BARE_REPO" ls-tree -r --name-only ai-rag-db)"
@@ -158,22 +161,23 @@ assert_contains "В ai-rag-db сохранился и rag/dev/repomix-output.xml
 
 echo "=== 3. Тесты оркестратора main.sh ==="
 loop_log="${TMP_DIR}/loop.log"
-GITHUB_REPOSITORY="Val-d-emar/source-repo" \
-GITHUB_REF_NAME="ai-rag-db" \
-GH_TOKEN="gh-tok" \
-RAG_SOURCE_PATH="$SRC_DIR" \
-RAG_TARGET_BRANCH="ai-rag-db" \
+GITHUB_EVENT_NAME="push" \
+  GITHUB_REPOSITORY="Val-d-emar/source-repo" \
+  GITHUB_REF_NAME="ai-rag-db" \
+  GH_TOKEN="gh-tok" \
+  RAG_SOURCE_PATH="$SRC_DIR" \
+  RAG_TARGET_BRANCH="ai-rag-db" \
   bash "${ROOT_DIR}/scripts/main.sh" >"$loop_log" 2>&1
 assert_contains "Защита от петли: предупреждение о совпадении веток" "prevent infinite loop" "$(cat "$loop_log")"
 
 fork_event="${TMP_DIR}/fork_pr.json"
-printf '{"pull_request":{"head":{"ref":"feat/x","sha":"abc","repo":{"full_name":"stranger/fork"}}}}' > "$fork_event"
+printf '{"pull_request":{"head":{"ref":"feat/x","sha":"abc","repo":{"full_name":"stranger/fork"}}}}' >"$fork_event"
 fork_log="${TMP_DIR}/fork.log"
 GITHUB_EVENT_NAME="pull_request" \
-GITHUB_EVENT_PATH="$fork_event" \
-GITHUB_REPOSITORY="Val-d-emar/source-repo" \
-GH_TOKEN="gh-tok" \
-RAG_SOURCE_PATH="$SRC_DIR" \
+  GITHUB_EVENT_PATH="$fork_event" \
+  GITHUB_REPOSITORY="Val-d-emar/source-repo" \
+  GH_TOKEN="gh-tok" \
+  RAG_SOURCE_PATH="$SRC_DIR" \
   bash "${ROOT_DIR}/scripts/main.sh" >"$fork_log" 2>&1
 assert_contains "Защита от форка: пропуск без падения" "Pull request from fork" "$(cat "$fork_log")"
 
@@ -185,19 +189,19 @@ assert_rc "Неподдерживаемый mode=graph возвращает ош
 
 pr_event="${TMP_DIR}/pr_event.json"
 pr_out="${TMP_DIR}/pr_out.txt"
-printf '{"pull_request":{"head":{"ref":"feat/pr-rag","sha":"deadbeef1234","repo":{"full_name":"Val-d-emar/source-repo"}}}}' > "$pr_event"
+printf '{"pull_request":{"head":{"ref":"feat/pr-rag","sha":"deadbeef1234","repo":{"full_name":"Val-d-emar/source-repo"}}}}' >"$pr_event"
 
 GITHUB_SERVER_URL="file://${TMP_DIR}" \
-GITHUB_EVENT_NAME="pull_request" \
-GITHUB_EVENT_PATH="$pr_event" \
-GITHUB_REPOSITORY="Val-d-emar/source-repo" \
-GITHUB_OUTPUT="$pr_out" \
-GH_TOKEN="gh-tok" \
-RAG_SOURCE_PATH="$SRC_DIR" \
-RAG_MAX_TOKENS="5000" \
-RAG_TARGET_REPO="Val-d-emar/rag-db" \
-RAG_TARGET_TOKEN="pat-tok" \
-RAG_DRY_RUN="false" \
+  GITHUB_EVENT_NAME="pull_request" \
+  GITHUB_EVENT_PATH="$pr_event" \
+  GITHUB_REPOSITORY="Val-d-emar/source-repo" \
+  GITHUB_OUTPUT="$pr_out" \
+  GH_TOKEN="gh-tok" \
+  RAG_SOURCE_PATH="$SRC_DIR" \
+  RAG_MAX_TOKENS="5000" \
+  RAG_TARGET_REPO="Val-d-emar/rag-db" \
+  RAG_TARGET_TOKEN="pat-tok" \
+  RAG_DRY_RUN="false" \
   bash "${ROOT_DIR}/scripts/main.sh" >/dev/null
 
 pr_out_text="$(cat "$pr_out")"
@@ -210,6 +214,6 @@ tree_files_2="$(git -C "$BARE_REPO" ls-tree -r --name-only ai-rag-db)"
 assert_contains "PR E2E: в bare-репо появился rag/feat/pr-rag/repomix-output.xml" "rag/feat/pr-rag/repomix-output.xml" "$tree_files_2"
 
 echo "=== ИТОГ: PASS=${PASS_COUNT}, FAIL=${FAIL_COUNT} ==="
-if (( FAIL_COUNT > 0 )); then
+if ((FAIL_COUNT > 0)); then
   exit 1
 fi
